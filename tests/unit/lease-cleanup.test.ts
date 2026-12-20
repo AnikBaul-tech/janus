@@ -163,59 +163,55 @@ describe("releaseLeaseSafely", () => {
   });
   it("records provider ownership loss while waiting for an in-flight renewal", async () => {
     vi.useFakeTimers();
-  
+
     const providerController = new AbortController();
     const reason = new Error("Ownership lost during renewal");
-  
+
     let completeRenewal!: () => void;
-  
+
     const renewalPromise = new Promise<void>((resolve) => {
       completeRenewal = resolve;
     });
-  
+
     const handle = createHandle({
       signal: providerController.signal,
       renew: vi.fn(() => renewalPromise),
     });
-  
+
     const lifecycle = new LeaseLifecycle();
     const scheduler = new LeaseRenewalScheduler(handle, lifecycle, 100);
-  
+
     scheduler.start();
-  
+
     await vi.advanceTimersByTimeAsync(100);
-  
+
     expect(handle.renew).toHaveBeenCalledOnce();
-  
-    const cleanupPromise = releaseLeaseSafely(
-      handle,
-      lifecycle,
-      scheduler,
-    );
-  
+
+    const cleanupPromise = releaseLeaseSafely(handle, lifecycle, scheduler);
+
     // Ownership is lost while cleanup is waiting for renewal.
     providerController.abort(reason);
-  
+
     completeRenewal();
-  
+
     const errors = await cleanupPromise;
-  
+
     expect(handle.release).toHaveBeenCalledOnce();
     expect(errors).toEqual([reason]);
-  
+
     expect(lifecycle.state).toBe("lost");
     expect(lifecycle.reason).toBe(reason);
-  
+
     expect(scheduler.isRunning).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("preserves both provider ownership loss and release failure", async () => {
     const providerController = new AbortController();
-  
+
     const ownershipError = new Error("Provider ownership lost");
     const releaseError = new Error("Release failed");
-  
+
     const handle = createHandle({
       signal: providerController.signal,
       release: vi.fn(async () => {
@@ -223,20 +219,16 @@ describe("releaseLeaseSafely", () => {
         throw releaseError;
       }),
     });
-  
+
     const lifecycle = new LeaseLifecycle();
     const scheduler = new LeaseRenewalScheduler(handle, lifecycle, 1000);
-  
-    const errors = await releaseLeaseSafely(
-      handle,
-      lifecycle,
-      scheduler,
-    );
-  
+
+    const errors = await releaseLeaseSafely(handle, lifecycle, scheduler);
+
     expect(handle.release).toHaveBeenCalledOnce();
-  
+
     expect(errors).toEqual([releaseError, ownershipError]);
-  
+
     expect(lifecycle.state).toBe("lost");
     expect(lifecycle.reason).toBe(releaseError);
   });

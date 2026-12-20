@@ -466,25 +466,21 @@ describe("DefaultLeaseCoordinator", () => {
   it("does not execute the callback if provider ownership is already lost", async () => {
     const providerController = new AbortController();
     const reason = new Error("Ownership lost before execution");
-  
+
     providerController.abort(reason);
-  
+
     const handle = createHandle({
       signal: providerController.signal,
     });
-  
+
     const coordinator = new DefaultLeaseCoordinator(createProvider(handle));
-  
+
     const callback = vi.fn(async () => "completed");
-  
+
     await expect(
-      coordinator.withLease(
-        "report-generation",
-        defaultOptions,
-        callback,
-      ),
+      coordinator.withLease("report-generation", defaultOptions, callback),
     ).rejects.toBe(reason);
-  
+
     expect(callback).not.toHaveBeenCalled();
     expect(handle.release).toHaveBeenCalledOnce();
   });

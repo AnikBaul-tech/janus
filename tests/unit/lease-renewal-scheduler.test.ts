@@ -257,38 +257,38 @@ describe("LeaseRenewalScheduler", () => {
 
   it("records renewal failure when stopping during an in-flight renewal", async () => {
     vi.useFakeTimers();
-  
+
     const renewalError = new Error("Renewal failed during shutdown");
-  
+
     let rejectRenewal!: (error: Error) => void;
-  
+
     const renewalPromise = new Promise<void>((_, reject) => {
       rejectRenewal = reject;
     });
-  
+
     const handle = createHandle(() => renewalPromise);
     const lifecycle = new LeaseLifecycle();
     const scheduler = new LeaseRenewalScheduler(handle, lifecycle, 100);
-  
+
     scheduler.start();
-  
+
     await vi.advanceTimersByTimeAsync(100);
-  
+
     expect(handle.renew).toHaveBeenCalledOnce();
-  
+
     const stopPromise = scheduler.stop();
-  
+
     rejectRenewal(renewalError);
-  
+
     await stopPromise;
-  
+
     expect(scheduler.hasFailed).toBe(true);
     expect(scheduler.failure).toBe(renewalError);
     expect(scheduler.isRunning).toBe(false);
-  
+
     expect(lifecycle.state).toBe("lost");
     expect(lifecycle.reason).toBe(renewalError);
-  
+
     expect(vi.getTimerCount()).toBe(0);
   });
 });
