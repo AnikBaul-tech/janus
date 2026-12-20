@@ -140,4 +140,36 @@ describe("createLeaseExecutionSignal", () => {
     expect(provider.signal.aborted).toBe(false);
     expect(lifecycle.signal.aborted).toBe(false);
   });
+
+  it("supports a provider signal that is already aborted", () => {
+    const provider = new AbortController();
+    const lifecycle = new LeaseLifecycle();
+    const reason = new Error("Provider ownership already lost");
+
+    provider.abort(reason);
+
+    const signal = createLeaseExecutionSignal(
+      provider.signal,
+      lifecycle.signal,
+    );
+
+    expect(signal.aborted).toBe(true);
+    expect(signal.reason).toBe(reason);
+  });
+
+  it("supports a lifecycle signal that is already aborted", () => {
+    const provider = new AbortController();
+    const lifecycle = new LeaseLifecycle();
+    const reason = new Error("Lease already lost");
+
+    lifecycle.markLost(reason);
+
+    const signal = createLeaseExecutionSignal(
+      provider.signal,
+      lifecycle.signal,
+    );
+
+    expect(signal.aborted).toBe(true);
+    expect(signal.reason).toBe(reason);
+  });
 });

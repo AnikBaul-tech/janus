@@ -139,6 +139,7 @@ describe("LeaseRenewalScheduler", () => {
     expect(lifecycle.signal.aborted).toBe(true);
     expect(scheduler.failure).toBe(error);
     expect(scheduler.isRunning).toBe(false);
+    expect(scheduler.hasFailed).toBe(true);
   });
 
   it("reports renewal failure through the callback", async () => {
@@ -253,6 +254,43 @@ describe("LeaseRenewalScheduler", () => {
       RangeError,
     );
   });
+
+  it("records renewal failure when stopping during an in-flight renewal", async () => {
+    vi.useFakeTimers();
+  
+    const renewalError = new Error("Renewal failed during shutdown");
+  
+    let rejectRenewal!: (error: Error) => void;
+  
+    const renewalPromise = new Promise<void>((_, reject) => {
+      rejectRenewal = reject;
+    });
+  
+    const handle = createHandle(() => renewalPromise);
+    const lifecycle = new LeaseLifecycle();
+    const scheduler = new LeaseRenewalScheduler(handle, lifecycle, 100);
+  
+    scheduler.start();
+  
+    await vi.advanceTimersByTimeAsync(100);
+  
+    expect(handle.renew).toHaveBeenCalledOnce();
+  
+    const stopPromise = scheduler.stop();
+  
+    rejectRenewal(renewalError);
+  
+    await stopPromise;
+  
+    expect(scheduler.hasFailed).toBe(true);
+    expect(scheduler.failure).toBe(renewalError);
+    expect(scheduler.isRunning).toBe(false);
+  
+    expect(lifecycle.state).toBe("lost");
+    expect(lifecycle.reason).toBe(renewalError);
+  
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe("resolveRenewalInterval", () => {
@@ -269,5 +307,81 @@ describe("resolveRenewalInterval", () => {
 
   it("rejects durations too short for renewal", () => {
     expect(() => resolveRenewalInterval(2)).toThrow(RangeError);
+  });
+
+  it("preserves failure state when the failure callback throws", async () => {
+    vi.useFakeTimers();
+
+    const renewalError = new Error("Renewal failed");
+    const callbackError = new Error("Failure callback failed");
+
+    const onFailure = vi.fn(() => {
+      throw callbackError;
+    });
+
+    const lifecycle = new LeaseLifecycle();
+
+    const scheduler = new LeaseRenewalScheduler(
+      createHandle(async () => {
+        throw renewalError;
+      }),
+      lifecycle,
+      100,
+      onFailure,
+    );
+
+    scheduler.start();
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(onFailure).toHaveBeenCalledOnce();
+    expect(scheduler.hasFailed).toBe(true);
+    expect(scheduler.failure).toBe(renewalError);
+    expect(lifecycle.state).toBe("lost");
+    expect(scheduler.isRunning).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("records a renewal failure when the rejection reason is undefined", async () => {
+    vi.useFakeTimers();
+
+    const lifecycle = new LeaseLifecycle();
+
+    const scheduler = new LeaseRenewalScheduler(
+      createHandle(async () => {
+        throw undefined;
+      }),
+      lifecycle,
+      100,
+    );
+
+    scheduler.start();
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(scheduler.hasFailed).toBe(true);
+    expect(scheduler.failure).toBeUndefined();
+    expect(lifecycle.state).toBe("lost");
+    expect(scheduler.isRunning).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears the pending renewal timer when stopped", async () => {
+    vi.useFakeTimers();
+
+    const scheduler = new LeaseRenewalScheduler(
+      createHandle(),
+      new LeaseLifecycle(),
+      1000,
+    );
+
+    scheduler.start();
+
+    expect(vi.getTimerCount()).toBe(1);
+
+    await scheduler.stop();
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(scheduler.isRunning).toBe(false);
   });
 });

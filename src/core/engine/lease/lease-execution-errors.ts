@@ -5,15 +5,20 @@
  * The callbackFailed flag is necessary because JavaScript
  * permits throwing undefined.
  */
+
 export function resolveLeaseExecutionResult<T>(
   result: T,
   callbackFailed: boolean,
   callbackError: unknown,
   cleanupErrors: readonly unknown[],
 ): T {
-  if (callbackFailed && cleanupErrors.length > 0) {
+  const remainingCleanupErrors = callbackFailed
+    ? cleanupErrors.filter((error) => !Object.is(error, callbackError))
+    : [...cleanupErrors];
+
+  if (callbackFailed && remainingCleanupErrors.length > 0) {
     throw new AggregateError(
-      [callbackError, ...cleanupErrors],
+      [callbackError, ...remainingCleanupErrors],
       "Lease operation and cleanup both failed",
       { cause: callbackError },
     );
@@ -23,13 +28,13 @@ export function resolveLeaseExecutionResult<T>(
     throw callbackError;
   }
 
-  if (cleanupErrors.length === 1) {
-    throw cleanupErrors[0];
+  if (remainingCleanupErrors.length === 1) {
+    throw remainingCleanupErrors[0];
   }
 
-  if (cleanupErrors.length > 1) {
-    throw new AggregateError([...cleanupErrors], "Lease cleanup failed", {
-      cause: cleanupErrors[0],
+  if (remainingCleanupErrors.length > 1) {
+    throw new AggregateError(remainingCleanupErrors, "Lease cleanup failed", {
+      cause: remainingCleanupErrors[0],
     });
   }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { LeaseLifecycle } from "../../src/core/engine/lease/lease-lifecycle.js";
 
@@ -144,5 +144,69 @@ describe("LeaseLifecycle", () => {
     expect(lifecycle.markReleased()).toBe(true);
     expect(lifecycle.markReleased()).toBe(false);
     expect(lifecycle.state).toBe("released");
+  });
+
+  it("does not overwrite an existing loss reason when renewal fails", () => {
+    const lifecycle = new LeaseLifecycle();
+
+    const firstReason = new Error("Provider ownership lost");
+    const secondReason = new Error("Renewal failed");
+
+    lifecycle.markLost(firstReason);
+
+    expect(lifecycle.failRenewal(secondReason)).toBe(false);
+    expect(lifecycle.state).toBe("lost");
+    expect(lifecycle.reason).toBe(firstReason);
+    expect(lifecycle.signal.reason).toBe(firstReason);
+  });
+
+  it("does not transition a released lease to lost after renewal failure", () => {
+    const lifecycle = new LeaseLifecycle();
+
+    lifecycle.beginRenewal();
+    lifecycle.markReleased();
+
+    expect(lifecycle.failRenewal(new Error("Late renewal failure"))).toBe(
+      false,
+    );
+
+    expect(lifecycle.state).toBe("released");
+    expect(lifecycle.signal.aborted).toBe(false);
+  });
+
+  it("does not allow a late renewal failure to overwrite release", () => {
+    const lifecycle = new LeaseLifecycle();
+
+    lifecycle.beginRenewal();
+
+    // Simulate release completing before the renewal result is processed.
+    lifecycle.markReleased();
+
+    expect(lifecycle.markLost(new Error("Late ownership loss"))).toBe(false);
+    expect(lifecycle.state).toBe("released");
+  });
+
+  it("does not change state when renewal completes after release", () => {
+    const lifecycle = new LeaseLifecycle();
+
+    lifecycle.beginRenewal();
+    lifecycle.markReleased();
+
+    expect(lifecycle.completeRenewal()).toBe(false);
+    expect(lifecycle.state).toBe("released");
+    expect(lifecycle.isActive).toBe(false);
+  });
+
+  it("emits only one abort event for repeated ownership-loss attempts", () => {
+    const lifecycle = new LeaseLifecycle();
+
+    const listener = vi.fn();
+    lifecycle.signal.addEventListener("abort", listener);
+
+    lifecycle.markLost(new Error("First failure"));
+    lifecycle.markLost(new Error("Second failure"));
+
+    expect(listener).toHaveBeenCalledOnce();
+    expect(lifecycle.state).toBe("lost");
   });
 });

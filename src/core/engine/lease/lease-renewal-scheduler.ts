@@ -97,7 +97,9 @@ export class LeaseRenewalScheduler {
 
       this.lifecycle.completeRenewal();
     } catch (error) {
+      this.renewalFailed = true;
       this.renewalFailure = error;
+
       this.lifecycle.failRenewal(error);
 
       this.stopped = true;
@@ -106,9 +108,7 @@ export class LeaseRenewalScheduler {
       try {
         this.onFailure?.(error);
       } catch {
-        // Failure reporting must not create an unhandled rejection
-        // or interfere with the lease-loss transition.
-        this.renewalFailed = true;
+        // Failure reporting must not interfere with the lease-loss transition.
       }
     } finally {
       this.renewalInFlight = undefined;

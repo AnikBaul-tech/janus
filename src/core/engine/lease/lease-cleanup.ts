@@ -5,10 +5,7 @@ import type { LeaseRenewalScheduler } from "./lease-renewal-scheduler.js";
 /**
  * Stops automatic renewal and safely releases a lease.
  *
- * Returns all errors encountered during cleanup.
- *
- * If stopping the scheduler fails, provider release is skipped
- * because an in-flight renewal may still be running.
+ * Returns every cleanup or ownership-loss error encountered.
  */
 export async function releaseLeaseSafely(
   handle: LeaseHandle,
@@ -18,6 +15,17 @@ export async function releaseLeaseSafely(
   const errors: unknown[] = [];
 
   let schedulerStopped = false;
+  let providerLossRecorded = false;
+
+  const recordProviderLoss = (): void => {
+    if (!handle.signal.aborted || providerLossRecorded) {
+      return;
+    }
+
+    providerLossRecorded = true;
+    lifecycle.markLost(handle.signal.reason);
+    errors.push(handle.signal.reason);
+  };
 
   try {
     await scheduler.stop();
@@ -27,18 +35,11 @@ export async function releaseLeaseSafely(
     lifecycle.markLost(error);
   }
 
-  // A renewal failure is captured by the scheduler and lifecycle.
-  if (scheduler.failure !== undefined) {
-    errors.push(scheduler.failure);
-  }
   if (scheduler.hasFailed) {
     errors.push(scheduler.failure);
   }
 
-  // A provider may independently report that ownership was lost.
-  if (handle.signal.aborted) {
-    lifecycle.markLost(handle.signal.reason);
-  }
+  recordProviderLoss();
 
   if (!schedulerStopped) {
     return errors;
@@ -47,11 +48,16 @@ export async function releaseLeaseSafely(
   try {
     await handle.release();
 
-    // This succeeds only if the lease has not already been lost.
-    lifecycle.markReleased();
+    // The provider may report ownership loss during release.
+    recordProviderLoss();
+
+    if (!handle.signal.aborted) {
+      lifecycle.markReleased();
+    }
   } catch (error) {
     errors.push(error);
     lifecycle.markLost(error);
+    recordProviderLoss();
   }
 
   return errors;
