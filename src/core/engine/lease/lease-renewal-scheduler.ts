@@ -1,5 +1,5 @@
 import type { LeaseHandle } from "../../contracts/lease-handle.js";
-import { LeaseLifecycle } from "./lease-lifecycle.js";
+import type { LeaseLifecycle } from "./lease-lifecycle.js";
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
@@ -19,6 +19,8 @@ export class LeaseRenewalScheduler {
   private stopped = false;
 
   private renewalFailure: unknown;
+
+  private renewalFailed = false;
 
   constructor(
     private readonly handle: LeaseHandle,
@@ -106,6 +108,7 @@ export class LeaseRenewalScheduler {
       } catch {
         // Failure reporting must not create an unhandled rejection
         // or interfere with the lease-loss transition.
+        this.renewalFailed = true;
       }
     } finally {
       this.renewalInFlight = undefined;
@@ -123,5 +126,9 @@ export class LeaseRenewalScheduler {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+  }
+
+  get hasFailed(): boolean {
+    return this.renewalFailed;
   }
 }
